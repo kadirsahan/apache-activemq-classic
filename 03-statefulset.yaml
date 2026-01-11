@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: activemq
+  namespace: ks-new-activemq
+  labels:
+    app: activemq
+spec:
+  serviceName: activemq-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: activemq
+  template:
+    metadata:
+      labels:
+        app: activemq
+    spec:
+      containers:
+      - name: activemq
+        image: kadirsahan/active-custom-v6:5.19.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: openwire
+          containerPort: 61616
+          protocol: TCP
+        - name: amqp
+          containerPort: 5672
+          protocol: TCP
+        - name: stomp
+          containerPort: 61613
+          protocol: TCP
+        - name: mqtt
+          containerPort: 1883
+          protocol: TCP
+        - name: ws
+          containerPort: 61614
+          protocol: TCP
+        - name: ui
+          containerPort: 8161
+          protocol: TCP
+        env:
+        - name: ACTIVEMQ_OPTS
+          value: "-Xms512M -Xmx2G -Djetty.host=0.0.0.0"
+        - name: ACTIVEMQ_HOME
+          value: "/opt/apache-activemq"
+        - name: ACTIVEMQ_DATA
+          value: "/opt/apache-activemq/data"
+        volumeMounts:
+        - name: activemq-data
+          mountPath: /opt/apache-activemq/data
+        - name: activemq-config
+          mountPath: /opt/apache-activemq/conf/activemq.xml
+          subPath: activemq.xml
+        - name: activemq-config
+          mountPath: /opt/apache-activemq/conf/jetty.xml
+          subPath: jetty.xml
+        - name: activemq-config
+          mountPath: /opt/apache-activemq/conf/jetty-realm.properties
+          subPath: jetty-realm.properties
+        - name: activemq-config
+          mountPath: /opt/apache-activemq/conf/credentials.properties
+          subPath: credentials.properties
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "3Gi"
+            cpu: "2000m"
+        livenessProbe:
+          tcpSocket:
+            port: 61616
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          tcpSocket:
+            port: 61616
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+      volumes:
+      - name: activemq-config
+        configMap:
+          name: activemq-config
+  volumeClaimTemplates:
+  - metadata:
+      name: activemq-data
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      storageClassName: managed-nfs-server
+      resources:
+        requests:
+          storage: 10Gi

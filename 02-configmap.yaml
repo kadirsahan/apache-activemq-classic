@@ -1,0 +1,225 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: activemq-config
+  namespace: ks-new-activemq
+  labels:
+    app: activemq
+data:
+  activemq.xml: |
+    <beans
+      xmlns="http://www.springframework.org/schema/beans"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd
+      http://activemq.apache.org/schema/core http://activemq.apache.org/schema/core/activemq-core.xsd">
+
+        <bean class="org.springframework.beans.factory.config.PropertyPlaceholderConfigurer">
+            <property name="locations">
+                <value>file:${activemq.conf}/credentials.properties</value>
+            </property>
+        </bean>
+
+        <broker xmlns="http://activemq.apache.org/schema/core" brokerName="activemq" dataDirectory="${activemq.data}">
+
+            <destinationPolicy>
+                <policyMap>
+                  <policyEntries>
+                    <policyEntry topic=">" >
+                      <pendingMessageLimitStrategy>
+                        <constantPendingMessageLimitStrategy limit="1000"/>
+                      </pendingMessageLimitStrategy>
+                    </policyEntry>
+                    <policyEntry queue=">" >
+                      <!-- Configure queue policies here -->
+                    </policyEntry>
+                  </policyEntries>
+                </policyMap>
+            </destinationPolicy>
+
+            <!-- Define your queues and topics here -->
+            <destinations>
+                <queue physicalName="OM.DHOFAR.CBS.ISLAMIC.ACK" />
+                <queue physicalName="OM.DHOFAR.CBS.ISLAMIC.ACK.GCC" />
+                <queue physicalName="OM.DHOFAR.CBS.ISLAMIC.INWARD" />
+                <queue physicalName="OM.DHOFAR.CBS.ISLAMIC.INWARD.GCC" />
+                <queue physicalName="OM.DHOFAR.CBS.ISLAMIC.NAK" />
+                <queue physicalName="OM.DHOFAR.CBS.ISLAMIC.NAK.GCC" />
+                <queue physicalName="OM.DHOFAR.CBS.ISLAMIC.OUTWARD" />
+                <queue physicalName="OM.DHOFAR.CBS.ISLAMIC.OUTWARD.GCC" />
+            </destinations>
+
+            <managementContext>
+                <managementContext createConnector="false"/>
+            </managementContext>
+
+            <persistenceAdapter>
+                <kahaDB directory="${activemq.data}/kahadb"/>
+            </persistenceAdapter>
+
+            <systemUsage>
+                <systemUsage>
+                    <memoryUsage>
+                        <memoryUsage percentOfJvmHeap="70" />
+                    </memoryUsage>
+                    <storeUsage>
+                        <storeUsage limit="10 gb"/>
+                    </storeUsage>
+                    <tempUsage>
+                        <tempUsage limit="5 gb"/>
+                    </tempUsage>
+                </systemUsage>
+            </systemUsage>
+
+            <transportConnectors>
+                <transportConnector name="openwire" uri="tcp://0.0.0.0:61616?maximumConnections=1000&amp;wireFormat.maxFrameSize=104857600"/>
+                <transportConnector name="amqp" uri="amqp://0.0.0.0:5672?maximumConnections=1000&amp;wireFormat.maxFrameSize=104857600&amp;transport.transformer=jms"/>
+                <transportConnector name="stomp" uri="stomp://0.0.0.0:61613?maximumConnections=1000&amp;wireFormat.maxFrameSize=104857600"/>
+                <transportConnector name="mqtt" uri="mqtt://0.0.0.0:1883?maximumConnections=1000&amp;wireFormat.maxFrameSize=104857600"/>
+                <transportConnector name="ws" uri="ws://0.0.0.0:61614?maximumConnections=1000&amp;wireFormat.maxFrameSize=104857600"/>
+            </transportConnectors>
+
+            <shutdownHooks>
+                <bean xmlns="http://www.springframework.org/schema/beans" class="org.apache.activemq.hooks.SpringContextHook" />
+            </shutdownHooks>
+
+        </broker>
+
+        <import resource="jetty.xml"/>
+
+    </beans>
+
+  jetty.xml: |
+    <beans xmlns="http://www.springframework.org/schema/beans" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+
+        <bean id="securityLoginService" class="org.eclipse.jetty.security.HashLoginService">
+            <property name="name" value="ActiveMQRealm" />
+            <property name="config" value="${activemq.conf}/jetty-realm.properties" />
+        </bean>
+
+        <bean id="securityConstraint" class="org.eclipse.jetty.util.security.Constraint">
+            <property name="name" value="BASIC" />
+            <property name="roles" value="user,admin" />
+            <property name="authenticate" value="true" />
+        </bean>
+
+        <bean id="adminSecurityConstraint" class="org.eclipse.jetty.util.security.Constraint">
+            <property name="name" value="BASIC" />
+            <property name="roles" value="admin" />
+            <property name="authenticate" value="true" />
+        </bean>
+
+        <bean id="securityConstraintMapping" class="org.eclipse.jetty.security.ConstraintMapping">
+            <property name="constraint" ref="securityConstraint" />
+            <property name="pathSpec" value="/,/api/*,*.jsp" />
+        </bean>
+
+        <bean id="adminSecurityConstraintMapping" class="org.eclipse.jetty.security.ConstraintMapping">
+            <property name="constraint" ref="adminSecurityConstraint" />
+            <property name="pathSpec" value="*.action" />
+        </bean>
+
+        <bean id="rewriteHandler" class="org.eclipse.jetty.rewrite.handler.RewriteHandler">
+            <property name="rules">
+                <list>
+                    <bean id="header" class="org.eclipse.jetty.rewrite.handler.HeaderPatternRule">
+                      <property name="pattern" value="*"/>
+                      <property name="name" value="X-FRAME-OPTIONS"/>
+                      <property name="value" value="SAMEORIGIN"/>
+                    </bean>
+                </list>
+            </property>
+        </bean>
+
+        <bean id="defaultHandler" class="org.eclipse.jetty.server.handler.DefaultHandler">
+            <property name="serveIcon" value="false" />
+        </bean>
+
+        <bean id="secHandlerCollection" class="org.eclipse.jetty.server.handler.HandlerCollection">
+            <property name="handlers">
+                <list>
+                    <ref bean="rewriteHandler"/>
+                    <bean class="org.eclipse.jetty.webapp.WebAppContext">
+                        <property name="contextPath" value="/admin" />
+                        <property name="resourceBase" value="${activemq.home}/webapps/admin" />
+                        <property name="logUrlOnStart" value="true" />
+                    </bean>
+                    <bean class="org.eclipse.jetty.webapp.WebAppContext">
+                        <property name="contextPath" value="/api" />
+                        <property name="resourceBase" value="${activemq.home}/webapps/api" />
+                        <property name="logUrlOnStart" value="true" />
+                    </bean>
+                    <bean class="org.eclipse.jetty.server.handler.ResourceHandler">
+                        <property name="directoriesListed" value="false" />
+                        <property name="welcomeFiles">
+                            <list>
+                                <value>index.html</value>
+                            </list>
+                        </property>
+                        <property name="resourceBase" value="${activemq.home}/webapps/" />
+                    </bean>
+                </list>
+            </property>
+        </bean>
+
+        <bean id="securityHandler" class="org.eclipse.jetty.security.ConstraintSecurityHandler">
+            <property name="loginService" ref="securityLoginService" />
+            <property name="authenticator">
+                <bean class="org.eclipse.jetty.security.authentication.BasicAuthenticator" />
+            </property>
+            <property name="constraintMappings">
+                <list>
+                    <ref bean="adminSecurityConstraintMapping" />
+                    <ref bean="securityConstraintMapping" />
+                </list>
+            </property>
+            <property name="handler" ref="secHandlerCollection" />
+        </bean>
+
+        <bean id="Server" class="org.eclipse.jetty.server.Server" destroy-method="stop">
+            <property name="connectors">
+                <list>
+                    <bean id="Connector" class="org.eclipse.jetty.server.ServerConnector">
+                        <constructor-arg ref="Server" />
+                        <property name="host" value="0.0.0.0" />
+                        <property name="port" value="8161" />
+                    </bean>
+                </list>
+            </property>
+
+            <property name="handler">
+                <bean id="handlers" class="org.eclipse.jetty.server.handler.HandlerCollection">
+                    <property name="handlers">
+                        <list>
+                            <ref bean="securityHandler" />
+                            <ref bean="defaultHandler" />
+                        </list>
+                    </property>
+                </bean>
+            </property>
+        </bean>
+
+        <bean id="configureJetty" class="org.springframework.beans.factory.config.MethodInvokingFactoryBean">
+            <property name="staticMethod" value="org.apache.activemq.web.config.JspConfigurer.configureJetty" />
+            <property name="arguments">
+                <list>
+                    <ref bean="Server" />
+                    <ref bean="secHandlerCollection" />
+                </list>
+            </property>
+        </bean>
+
+        <bean id="invokeStart" class="org.springframework.beans.factory.config.MethodInvokingFactoryBean" depends-on="configureJetty">
+            <property name="targetObject" ref="Server" />
+            <property name="targetMethod" value="start" />
+        </bean>
+    </beans>
+
+  jetty-realm.properties: |
+    admin: admin, admin
+    user: user, user
+
+  credentials.properties: |
+    activemq.username=system
+    activemq.password=manager
+    guest.password=password
